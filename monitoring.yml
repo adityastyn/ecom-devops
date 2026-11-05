@@ -1,0 +1,35 @@
+- hosts: k3s
+  become: true
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  tasks:
+    - name: Install Helm
+      shell: curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+      args:
+        creates: /usr/local/bin/helm
+
+    - name: Add Prometheus chart repo
+      command: helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+
+    - name: Update chart repos
+      command: helm repo update
+
+    - name: Install kube-prometheus-stack
+      command: >
+        helm upgrade --install monitoring prometheus-community/kube-prometheus-stack
+        --namespace monitoring --create-namespace
+        --set grafana.service.type=NodePort
+        --set grafana.service.nodePort=30300
+        --set grafana.adminPassword=Admin@12345
+        --set alertmanager.enabled=false
+        --set prometheus.prometheusSpec.retention=2d
+        --set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false
+        --wait --timeout 10m
+
+    - name: Copy ServiceMonitor
+      copy:
+        src: ../k8s-monitoring/servicemonitor.yaml
+        dest: /home/ubuntu/servicemonitor.yaml
+
+    - name: Apply ServiceMonitor
+      command: k3s kubectl apply -f /home/ubuntu/servicemonitor.yaml
